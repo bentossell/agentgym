@@ -289,11 +289,8 @@ export class OpenClawAdapter implements AgentAdapter {
 		this.activeSessionId = parts.join('-')
 	}
 
-	async act(input: EnvObservation): Promise<AgentAction> {
-		const started = Date.now()
-		const message = buildPrompt(input)
+	private buildArgs(message: string, sessionId: string | undefined): string[] {
 		const timeoutSeconds = toTimeoutSeconds(this.timeoutMs)
-		const sessionId = this.activeSessionId
 		const args = ['agent', '--message', message, '--json', '--timeout', String(timeoutSeconds)]
 		if (this.agentId) {
 			args.push('--agent', this.agentId)
@@ -304,8 +301,16 @@ export class OpenClawAdapter implements AgentAdapter {
 		if (this.thinking) {
 			args.push('--thinking', this.thinking)
 		}
+		return args
+	}
 
-		return new Promise<AgentAction>((resolve, reject) => {
+	private runMessage(input: {
+		message: string
+		sessionId: string | undefined
+		allowEmptyOutput?: boolean
+	}): Promise<{ output: string | null; usage: UsageDetails }> {
+		const args = this.buildArgs(input.message, input.sessionId)
+		return new Promise<{ output: string | null; usage: UsageDetails }>((resolve, reject) => {
 			const child = this.spawnProcess(this.command, args, {
 				env: process.env,
 				stdio: ['pipe', 'pipe', 'pipe'],
@@ -359,34 +364,58 @@ export class OpenClawAdapter implements AgentAdapter {
 					}
 
 					const output = extractReplyText(payload)
-					if (!output) {
+					if (!input.allowEmptyOutput && !output) {
 						reject(new Error(`adapter ${this.id} returned empty output text`))
 						return
 					}
 
-					const usage = extractUsageDetails(payload)
-					resolve({
-						output,
-						metadata: {
-							provider: 'openclaw',
-							command: this.command,
-							agentId: this.agentId,
-							sessionId,
-							thinking: this.thinking,
-							durationMs: Date.now() - started,
-							estimatedCostUsd: usage.costUsd,
-							usage: {
-								input_tokens: usage.inputTokens,
-								output_tokens: usage.outputTokens,
-								total_tokens: usage.totalTokens,
-							},
-						},
-					})
+					resolve({ output, usage: extractUsageDetails(payload) })
 				})
 			})
 
 			child.stdin?.end()
 		})
+	}
+
+	async act(input: EnvObservation): Promise<AgentAction> {
+		const started = Date.now()
+		const sessionId = this.activeSessionId
+		const seedMessages = input.seedMessages?.filter((message) => message.trim().length > 0) ?? []
+		for (const seedMessage of seedMessages) {
+			await this.runMessage({
+				message: seedMessage,
+				sessionId,
+				allowEmptyOutput: true,
+			})
+		}
+
+		const mainReply = await this.runMessage({
+			message: buildPrompt(input),
+			sessionId,
+		})
+
+		if (!mainReply.output) {
+			throw new Error(`adapter ${this.id} returned empty output text`)
+		}
+
+		return {
+			output: mainReply.output,
+			metadata: {
+				provider: 'openclaw',
+				command: this.command,
+				agentId: this.agentId,
+				sessionId,
+				thinking: this.thinking,
+				seedMessagesSent: seedMessages.length,
+				durationMs: Date.now() - started,
+				estimatedCostUsd: mainReply.usage.costUsd,
+				usage: {
+					input_tokens: mainReply.usage.inputTokens,
+					output_tokens: mainReply.usage.outputTokens,
+					total_tokens: mainReply.usage.totalTokens,
+				},
+			},
+		}
 	}
 
 	async endEpisode(_summary: EpisodeSummary): Promise<void> {}

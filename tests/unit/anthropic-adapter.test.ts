@@ -11,6 +11,14 @@ const observation: EnvObservation = {
 	constraints: ['Use concise bullet points', 'Do not invent timeline events'],
 }
 
+const observationWithSeeds: EnvObservation = {
+	...observation,
+	seedMessages: [
+		'Remember this preference: timezone is PST.',
+		'Remember too: deploy day is Thursday.',
+	],
+}
+
 const episodeContext: EpisodeContext = {
 	runId: 'run-42',
 	runLabel: 'adapter-test',
@@ -106,5 +114,40 @@ describe('AnthropicAdapter', () => {
 		await expect(adapter.act(observation)).rejects.toThrow(
 			'adapter anthropic request failed: 400 bad request',
 		)
+	})
+
+	test('adds seed messages as prior conversation turns', async () => {
+		process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
+		let capturedInit: RequestInit | undefined
+		globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+			capturedInit = init
+			return new Response(
+				JSON.stringify({
+					content: [{ type: 'text', text: 'Seeded response.' }],
+					usage: {
+						input_tokens: 10,
+						output_tokens: 5,
+					},
+				}),
+				{ status: 200 },
+			)
+		}) as unknown as typeof fetch
+
+		const adapter = new AnthropicAdapter()
+		await adapter.init({ id: 'anthropic' })
+		await adapter.startEpisode(episodeContext)
+		await adapter.act(observationWithSeeds)
+
+		const body = JSON.parse(String(capturedInit?.body))
+		expect(body.messages).toHaveLength(3)
+		expect(body.messages[0]).toEqual({
+			role: 'user',
+			content: 'Remember this preference: timezone is PST.',
+		})
+		expect(body.messages[1]).toEqual({
+			role: 'user',
+			content: 'Remember too: deploy day is Thursday.',
+		})
+		expect(body.messages[2].content).toContain('Task:\nSummarize incident response status')
 	})
 })

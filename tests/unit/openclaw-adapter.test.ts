@@ -26,6 +26,14 @@ const observation: EnvObservation = {
 	constraints: ['No downtime', 'Rollback plan required'],
 }
 
+const observationWithSeeds: EnvObservation = {
+	...observation,
+	seedMessages: [
+		'My preferred timezone is PST. Please remember that.',
+		'Actually I changed teams yesterday.',
+	],
+}
+
 const episodeContext = (episode: number): EpisodeContext => ({
 	runId: 'run-42',
 	runLabel: 'adapter-test',
@@ -152,6 +160,41 @@ describe('OpenClawAdapter', () => {
 		expect(firstSessionId).toBe('run-42-ep-1')
 		expect(secondSessionId).toBe('run-42-ep-2')
 		expect(firstSessionId).not.toBe(secondSessionId)
+	})
+
+	test('sends seed messages before main prompt in the same session', async () => {
+		const { calls, spawnStub } = createSpawnStub((child, call) => {
+			const message = argValue(call.args, '--message') ?? ''
+			queueMicrotask(() => {
+				if (message.includes('Task:\nPlan a safe migration')) {
+					child.stdout.write(JSON.stringify({ output: 'Use a canary rollout.' }))
+				} else {
+					child.stdout.write(JSON.stringify({ status: 'seeded' }))
+				}
+				child.emit('close', 0)
+			})
+		})
+		const adapter = new OpenClawAdapter('openclaw', spawnStub)
+		await adapter.init({ id: 'openclaw' })
+		await adapter.startEpisode(episodeContext(1))
+
+		const action = await adapter.act(observationWithSeeds)
+
+		expect(calls).toHaveLength(3)
+		expect(argValue(calls[0]?.args ?? [], '--message')).toBe(
+			'My preferred timezone is PST. Please remember that.',
+		)
+		expect(argValue(calls[1]?.args ?? [], '--message')).toBe('Actually I changed teams yesterday.')
+		expect(argValue(calls[2]?.args ?? [], '--message')).toContain('Task:\nPlan a safe migration')
+
+		const sessionIds = calls.map((call) => argValue(call.args, '--session-id'))
+		expect(new Set(sessionIds).size).toBe(1)
+		expect(sessionIds[0]).toBe('run-42-ep-1')
+		expect(action.output).toBe('Use a canary rollout.')
+		expect(action.metadata).toMatchObject({
+			sessionId: 'run-42-ep-1',
+			seedMessagesSent: 2,
+		})
 	})
 
 	test('surfaces command failures', async () => {

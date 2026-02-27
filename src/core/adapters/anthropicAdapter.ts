@@ -58,6 +58,26 @@ const buildUserPrompt = (input: EnvObservation): string => {
 	].join('\n\n')
 }
 
+const buildConversationMessages = (
+	input: EnvObservation,
+): Array<{ role: 'user' | 'assistant'; content: string }> => {
+	const messages: Array<{ role: 'user' | 'assistant'; content: string }> = []
+	for (const seedMessage of input.seedMessages ?? []) {
+		if (seedMessage.trim().length === 0) {
+			continue
+		}
+		messages.push({
+			role: 'user',
+			content: seedMessage,
+		})
+	}
+	messages.push({
+		role: 'user',
+		content: buildUserPrompt(input),
+	})
+	return messages
+}
+
 const resolveModelPricing = (model: string): TokenPricing => {
 	const exact = anthropicModelPricing[model]
 	if (exact) {
@@ -147,12 +167,7 @@ export class AnthropicAdapter implements AgentAdapter {
 					max_tokens: this.maxTokens,
 					temperature: 0,
 					system: systemPrompt,
-					messages: [
-						{
-							role: 'user',
-							content: buildUserPrompt(input),
-						},
-					],
+					messages: buildConversationMessages(input),
 				}),
 				signal: controller.signal,
 			})

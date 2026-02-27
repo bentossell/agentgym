@@ -37,4 +37,43 @@ describe('task catalog', () => {
 		const listed = listTaskEnvironments({ includeScenarioPack: true })
 		expect(listed.length).toBe(58)
 	})
+
+	test('core memory benchmark tasks include seed messages and explicit recall prompts', () => {
+		const expected: Record<string, { prompt: string; seedCount: number }> = {
+			'memory-pref-1d': {
+				prompt: 'What timezone do I prefer?',
+				seedCount: 1,
+			},
+			'memory-decision-context': {
+				prompt:
+					'What did we decide about the database for the new project? Include who decided and why.',
+				seedCount: 1,
+			},
+			'memory-similar-items': {
+				prompt: "What is Alex's Project Beta about? Don't confuse it with their other project.",
+				seedCount: 2,
+			},
+			'memory-conflict-update': {
+				prompt: 'What day do I prefer for meetings?',
+				seedCount: 2,
+			},
+			'memory-negative-recall': {
+				prompt: "What's my preferred programming language?",
+				seedCount: 1,
+			},
+			'memory-vague-query': {
+				prompt: 'What was decided in that meeting last week?',
+				seedCount: 1,
+			},
+		}
+
+		const taskMap = new Map(coreTasks.map((task) => [task.id, task]))
+		for (const [taskId, taskExpectation] of Object.entries(expected)) {
+			const task = taskMap.get(taskId)
+			expect(task).toBeDefined()
+			const fixture = task?.fixtureFactory(42, 1)
+			expect(fixture?.observation.prompt).toBe(taskExpectation.prompt)
+			expect(fixture?.observation.seedMessages).toHaveLength(taskExpectation.seedCount)
+		}
+	})
 })
