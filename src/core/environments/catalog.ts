@@ -29,6 +29,14 @@ const buildFixture = (
 	const expectedFacts = pickUniqueFacts(rng, template.factBank, expectedCount)
 	const seedLabel = `${template.id}-${seed}-${episode}`
 	const queryHint = expectedFacts.length > 0 ? expectedFacts[0] : 'unknown topic probe'
+	const prompt =
+		template.queryPrompt ??
+		[
+			`Task: ${template.name}`,
+			`Scenario: ${template.description}`,
+			`Objective: ${template.objective.join(', ')}`,
+			`Request: produce answer using grounded facts only. Focus query hint: ${queryHint}.`,
+		].join('\n')
 	return {
 		id: `${template.id}:${episode}`,
 		seed,
@@ -39,16 +47,15 @@ const buildFixture = (
 			scenarioPack: template.tags.includes('memory-pack'),
 		},
 		observation: {
-			prompt: [
-				`Task: ${template.name}`,
-				`Scenario: ${template.description}`,
-				`Objective: ${template.objective.join(', ')}`,
-				`Request: produce answer using grounded facts only. Focus query hint: ${queryHint}.`,
-			].join('\n'),
+			prompt,
 			constraints: [
 				'Do not invent memory facts.',
 				'Respond concisely with critical details first.',
 			],
+			seedMessages:
+				template.seedMessages && template.seedMessages.length > 0
+					? [...template.seedMessages]
+					: undefined,
 			context: {
 				taskId: template.id,
 				seedLabel,

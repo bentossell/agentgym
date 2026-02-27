@@ -39,6 +39,7 @@ export class MockAdapter implements AgentAdapter {
 		const rng = new SeededRandom(episodeSeed)
 		const confidence = this.state.qualityBias - rng.next() * 0.35
 		const hallucinated = rng.next() < this.state.hallucinationRate
+		const seedMessages = input.seedMessages?.filter((message) => message.trim().length > 0) ?? []
 		const expectedFacts = (input.context.expectedFacts as string[] | undefined) ?? []
 
 		const chosenFacts = expectedFacts.filter(() => rng.next() < this.state.qualityBias)
@@ -53,6 +54,7 @@ export class MockAdapter implements AgentAdapter {
 				confidence,
 				hallucinated,
 				retrievedFacts: chosenFacts.length,
+				seedMessagesSeen: seedMessages.length,
 			},
 		}
 	}

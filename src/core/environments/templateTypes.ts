@@ -16,4 +16,6 @@ export interface TaskTemplateData {
 	emptyRecall?: boolean
 	memoryFocused?: boolean
 	metadata?: Record<string, unknown>
+	queryPrompt?: string
+	seedMessages?: string[]
 }

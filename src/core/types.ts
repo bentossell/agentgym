@@ -36,6 +36,7 @@ export interface EnvObservation {
 	context: Record<string, unknown>
 	constraints: string[]
 	metadata?: Record<string, unknown>
+	seedMessages?: string[]
 }
 
 export interface AgentAction {
